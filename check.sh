@@ -24,7 +24,7 @@ FROM debian:12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl jq iproute2 procps util-linux passwd
 DOCKER
-docker run --rm --network none -v "$fixture:/suite:ro" "mtg-test-$$" bash -seu -o pipefail <<'TEST'
+docker run --rm -i --network none -v "$fixture:/suite:ro" "mtg-test-$$" bash -seu -o pipefail <<'TEST' | tee "$fixture/result"
 trap 'echo "Test failed on line $LINENO"; tail -n 10 /tmp/service.log 2>/dev/null || true' ERR
 mkdir -p /run/systemd/system /etc/systemd/system /run/lock /usr/local/bin
 cd /suite
@@ -207,4 +207,6 @@ choose 99 '' UNINSTALL
     ! -e $unit && ! -e $menu && ! -e $record ]]
 if getent passwd mtg || getent group mtg; then exit 1; fi
 echo 'PASS uninstall cancellation, cleanup and manual backup retention'
+echo 'Integration tests complete'
 TEST
+grep -Fxq 'Integration tests complete' "$fixture/result"
