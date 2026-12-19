@@ -9,9 +9,13 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        debian: [10, 11, 12, 13]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Validate Bash, embedded menu and upgrade behavior
-        run: bash check.sh --integration
+        run: bash check.sh --integration ${{ matrix.debian }}
