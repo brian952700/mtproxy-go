@@ -22,7 +22,8 @@ file="mtg-$version-linux-$arch.tar.gz"
 curl -fsSL --retry 3 --max-time 90 "https://github.com/9seconds/mtg/releases/download/v$version/$file" -o "$fixture/release"
 release=${2:-12}
 case "$release" in 10|11|12|13) ;; *) exit 1 ;; esac
-docker build --build-arg "RELEASE=$release" -t "mtg-test-$" - <<'DOCKER'
+image_name="mtg-test-$release-$$"
+docker build --build-arg "RELEASE=$release" -t "$image_name" - <<'DOCKER'
 ARG RELEASE
 FROM debian:${RELEASE}-slim
 ARG RELEASE
@@ -33,7 +34,7 @@ RUN if [ "$RELEASE" = 10 ]; then \
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl jq iproute2 procps util-linux passwd
 DOCKER
-docker run --rm -i --network none -v "$fixture:/suite:ro" "mtg-test-$$" bash -seu -o pipefail <<'TEST' | tee "$fixture/result"
+docker run --rm -i --network none -v "$fixture:/suite:ro" "$image_name" bash -seu -o pipefail <<'TEST' | tee "$fixture/result"
 trap 'echo "Test failed on line $LINENO"; tail -n 10 /tmp/service.log 2>/dev/null || true' ERR
 mkdir -p /run/systemd/system /etc/systemd/system /run/lock /usr/local/bin
 cd /suite
