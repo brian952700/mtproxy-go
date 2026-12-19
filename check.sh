@@ -150,7 +150,10 @@ chmod +x /usr/local/bin/mv
 if run_install; then exit 1; fi
 rm /usr/local/bin/mv
 listening 3128
-[[ $(tls_name) == addons.mozilla.org && ! -e $menu ]]
+[[ ! -e $menu ]]
+[[ $(configured_port) == 3128 ]]
+[[ $(setting secret) == ee* ]]
+[[ $(tls_name) == addons.mozilla.org ]]
 printf '\n# local settings\npublic-ipv4 = "192.0.2.1"\npublic-ipv6 = "2001:db8::8"\n' >> "$config"
 cp "$config" /tmp/original
 oldpid=$(cat /run/test.pid)

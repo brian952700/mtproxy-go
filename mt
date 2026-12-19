@@ -41,8 +41,8 @@ valid_domain() {
 # Read only simple top-level strings produced by this installer. Never source TOML.
 setting() {
     awk -v key="$1" '
-        /^[[:space:]]*\[/ { exit }
-        $0 ~ "^[[:space:]]*" key "[[:space:]]*=[[:space:]]*\"[^\"]*\"[[:space:]]*(#.*)?$" {
+        /^[ \t]*\[/ { exit }
+        $0 ~ "^[ \t]*" key "[ \t]*=[ \t]*\"[^\"]*\"[ \t]*(#.*)?$" {
             split($0, a, "\""); print a[2]; exit
         }' "$config"
 }
@@ -55,7 +55,7 @@ configured_port() {
 tls_name() {
     local value host='' h c
     value=$(setting secret) || return 1
-    [[ $value =~ ^ee[[:xdigit:]]{32}([[:xdigit:]]{2}){1,253}$ ]] || return 1
+    [[ $value =~ ^ee[0-9a-fA-F]+$ ]] && (( ${#value} >= 36 && ${#value} <= 540 && ${#value} % 2 == 0 )) || return 1
     h=${value:34}
     while [[ -n $h ]]; do
         printf -v c '%b' "\\x${h:0:2}"
@@ -268,8 +268,8 @@ change_setting() (
     # Pass the new value through a pipe, keeping secrets out of process arguments.
     printf '%s\n' "$value" | awk -v key="$key" '
         NR==FNR { v=$0; next }
-        /^[[:space:]]*\[/ { section=1 }
-        !section && $0 ~ "^[[:space:]]*" key "[[:space:]]*=" {
+        /^[ \t]*\[/ { section=1 }
+        !section && $0 ~ "^[ \t]*" key "[ \t]*=" {
             if (!sub(/"[^"]*"/, "\"" v "\"")) exit 1
             changed++
         }
