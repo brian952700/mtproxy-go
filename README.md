@@ -83,7 +83,7 @@ mt
 - 单文件安装器内含完整 `mt`。调整菜单时同步更新 `MT_MENU` 之间的内容，CI 会逐字比对。
 - 发行包按架构固定版本与 SHA256。升级版本时请同步核对两个架构的官方发行包、路径和摘要。
 - `bash check.sh` 运行 Bash 语法检查、ShellCheck、内嵌菜单与原安装命令检查。
-- `bash check.sh --integration 12` 使用 Docker 在隔离的 Debian 12 容器内运行真实 mtg。CI 并行测试 Debian 10、11、12、13。只有 Debian 10 测试镜像使用归档源。systemd、时钟和下载在测试中模拟，无需在宿主机上安装代理。
+- `bash check.sh --integration 12` 使用 Docker 在隔离的 Debian 12 容器内运行真实 mtg。CI 并行测试 Debian 10、11、12、13。只有 Debian 10 和 11 测试镜像使用归档源，不修改 VPS 软件源。systemd、时钟和下载在测试中模拟，无需在宿主机上安装代理。
 
 ## 更新记录
 

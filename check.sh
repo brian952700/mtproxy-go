@@ -24,15 +24,18 @@ release=${2:-12}
 case "$release" in 10|11|12|13) ;; *) exit 1 ;; esac
 image_name="mtg-test-$release-$$"
 docker build --build-arg "RELEASE=$release" -t "$image_name" - <<'DOCKER'
-ARG RELEASE
+ARG RELEASE=12
 FROM debian:${RELEASE}-slim
 ARG RELEASE
-# Archive source is only for the disposable Buster test image, never the host.
-RUN if [ "$RELEASE" = 10 ]; then \
-        echo 'deb http://archive.debian.org/debian buster main' >/etc/apt/sources.list; \
+# Use matching signed main and security archives only inside retired test images.
+RUN if [ "$RELEASE" = 10 ] || [ "$RELEASE" = 11 ]; then \
+        if [ "$RELEASE" = 10 ]; then dist=buster; security=buster/updates; \
+        else dist=bullseye; security=bullseye-security; fi; \
+        printf 'deb http://archive.debian.org/debian %s main\ndeb http://archive.debian.org/debian-security %s main\n' \
+            "$dist" "$security" >/etc/apt/sources.list; \
     fi
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl jq iproute2 procps util-linux passwd
+    ca-certificates curl jq iproute2 util-linux passwd
 DOCKER
 docker run --rm -i --network none -v "$fixture:/suite:ro" "$image_name" bash -seu -o pipefail <<'TEST' | tee "$fixture/result"
 trap 'echo "Test failed on line $LINENO"; tail -n 10 /tmp/service.log 2>/dev/null || true' ERR
