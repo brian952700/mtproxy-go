@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 for script in install-mtg.sh mt check.sh; do bash -n "$script"; done
 shellcheck -x -S warning install-mtg.sh mt check.sh
+sed -n "/^docker run /,/^TEST$/{ /^docker run /d; /^TEST$/d; p; }" check.sh | bash -n
 sed -n "/<<'MT_MENU'$/,/^MT_MENU$/{ /<<'MT_MENU'$/d; /^MT_MENU$/d; p; }" install-mtg.sh | diff -u mt -
 grep -Fq 'curl -fsSL https://raw.githubusercontent.com/brian952700/mtproxy-go/main/install-mtg.sh -o install-mtg.sh && bash install-mtg.sh' README.md
 [[ ${1:-} == --integration ]] || exit 0
@@ -19,8 +20,16 @@ esac
 version=$(sed -n 's/^version=//p' install-mtg.sh)
 file="mtg-$version-linux-$arch.tar.gz"
 curl -fsSL --retry 3 --max-time 90 "https://github.com/9seconds/mtg/releases/download/v$version/$file" -o "$fixture/release"
-docker build -t "mtg-test-$$" - <<'DOCKER'
-FROM debian:12-slim
+release=${2:-12}
+case "$release" in 10|11|12|13) ;; *) exit 1 ;; esac
+docker build --build-arg "RELEASE=$release" -t "mtg-test-$" - <<'DOCKER'
+ARG RELEASE
+FROM debian:${RELEASE}-slim
+ARG RELEASE
+# Archive source is only for the disposable Buster test image, never the host.
+RUN if [ "$RELEASE" = 10 ]; then \
+        echo 'deb http://archive.debian.org/debian buster main' >/etc/apt/sources.list; \
+    fi
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl jq iproute2 procps util-linux passwd
 DOCKER
@@ -99,14 +108,25 @@ EOF
 # Show process information under the service UID even without container ptrace capability.
 cat > /usr/local/bin/ss <<'EOF'
 #!/bin/bash
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 if getent passwd mtg >/dev/null; then
-    exec setpriv --reuid mtg --regid mtg --init-groups /usr/bin/ss "$@"
+    exec setpriv --reuid mtg --regid mtg --init-groups ss "$@"
 fi
-exec /usr/bin/ss "$@"
+exec ss "$@"
 EOF
 chmod 755 /usr/local/bin/{systemctl,timedatectl,curl,ss}
 run_install() { bash install-mtg.sh "$@"; }
 choose() { printf '%s\n' "$@" 0 | /usr/local/bin/mt > /tmp/output; }
+flock -n /run/lock/mtg-install.lock bash -c 'if bash install-mtg.sh; then exit 1; fi'
+printf 'unrelated\n' > "$menu"
+if run_install; then exit 1; fi
+grep -Fxq unrelated "$menu"
+rm "$menu"
+printf 'private\n' > "$config"
+if run_install; then exit 1; fi
+grep -Fxq private "$config"
+rm "$config"
+echo 'PASS lock and conflicting file protection'
 touch /tmp/bad-download
 if run_install; then exit 1; fi
 rm /tmp/bad-download
@@ -195,9 +215,17 @@ choose 9 example.org CHANGE
 grep -q '# local settings' "$config"
 listening 33128
 choose 10
+grep -q '无需替换或重启' /tmp/output
 choose 11
+grep -q '管理菜单已就绪' /tmp/output
 echo 'PASS inactive state, menu updates, confirmed edits and rollback'
 
+cp "$unit" /tmp/known
+echo '# edited outside installer' >> "$unit"
+if run_install; then exit 1; fi
+choose 99 UNINSTALL
+[[ -f $config && -x $menu ]]
+cp /tmp/known "$unit"
 cp "$config" "$config.bak"
 touch /root/install-mtg.sh
 choose 99 '' NO

@@ -20,7 +20,8 @@ ok()    { printf '    %s✓%s  %s\n' "$green" "$reset" "$*"; }
 warn()  { printf '    %s!  %s%s\n' "$yellow" "$*" "$reset" >&2; }
 die()   { printf '    %s✗  %s%s\n' "$red" "$*" "$reset" >&2; exit 1; }
 lock() {
-    exec 9>/run/lock/mtg-install.lock
+    [[ ! -L /run/lock/mtg-install.lock ]] || die '安装锁异常。'
+    exec 9>>/run/lock/mtg-install.lock
     flock -n 9 || die '另一项安装或管理操作正在进行，请稍后再试。'
 }
 download() {
@@ -111,20 +112,20 @@ show_links() {
 }
 active() { systemctl is-active --quiet "$service"; }
 listening() {
-    local pid sockets
-    pid=$(systemctl show -p MainPID --value "$service") || return 1
-    [[ $pid =~ ^[1-9][0-9]*$ ]] || return 1
+    local sockets
+    listener_pid=$(systemctl show -p MainPID --value "$service") || return 1
+    [[ $listener_pid =~ ^[1-9][0-9]*$ ]] || return 1
     sockets=$(ss -H -ltnp "sport = :$1") || return 1
-    [[ $sockets == *"pid=$pid,"* ]] && active
+    [[ $sockets == *"pid=$listener_pid,"* ]] && active
 }
 wait_ready() {
-    local count=0 i
+    local previous='' i
     for (( i=0; i<25; i++ )); do
         if listening "$1"; then
-            count=$((count+1))
-            if (( count >= 2 )); then return 0; fi
+            if [[ $listener_pid == "$previous" ]]; then return 0; fi
+            previous=$listener_pid
         else
-            count=0
+            previous=''
         fi
         sleep 1
     done
@@ -145,12 +146,14 @@ menu_owned() {
 }
 # Recognize both historical units. Unknown files and overrides require manual review.
 inspect_install() {
-    local f digest
+    local f digest overrides
+    [[ ! -L ${record%/*} ]] || die '安装记录路径异常。'
     for f in "$unit" "$config" "$binary"; do
         plain_file "$f" || die "缺失、链接或非 root 文件，保留原状：$f"
     done
+    overrides=$(systemctl show -p DropInPaths --value "$service") || die '无法检查服务覆盖配置。'
     [[ -x $binary && $(systemctl show -p FragmentPath --value "$service") == "$unit" &&
-       -z $(systemctl show -p DropInPaths --value "$service") ]] ||
+       -z $overrides ]] ||
         die '检测到其他服务定义或覆盖配置，已停止自动操作。'
     digest=$(file_hash "$unit")
     case "$digest" in
@@ -164,6 +167,10 @@ inspect_install() {
                die '不认识此 mtg 服务，已保留原文件。'
            owner=$(id -u mtg):$(id -g mtg) ;;
     esac
+    if [[ $owner != dynamic ]]; then
+        [[ $(getent group mtg | cut -d: -f3) == "${owner#*:}" && $(getent passwd mtg | cut -d: -f3,4) == "$owner" ]] ||
+            die '服务账户或组已被变更，已停止自动操作。'
+    fi
     if [[ -e $record || -L $record ]]; then
         plain_file "$record" && [[ $(cat "$record") == "$digest $(file_hash "$binary") $owner" ]] ||
             die '安装记录与现有文件或账户不符，请人工核对。'
@@ -173,7 +180,9 @@ save_record() (
     local stage unit_hash bin_hash
     unit_hash=$(file_hash "$unit")
     bin_hash=$(file_hash "$binary")
-    install -d -m 0700 "${record%/*}"
+    if [[ ! -d ${record%/*} ]]; then install -d -m 0700 "${record%/*}"; fi
+    [[ ! -L ${record%/*} && $(stat -c '%u:%a' "${record%/*}") == 0:700 ]] ||
+        die '安装记录目录应由 root 管理且权限为 0700。'
     stage=$(mktemp "$record.XXXXXXXX")
     trap 'rm -f -- "$stage"' EXIT
     printf '%s %s %s\n' "$unit_hash" "$bin_hash" "$owner" > "$stage"
@@ -303,6 +312,9 @@ uninstall() {
     if [[ $owner != dynamic ]]; then
         [[ $(getent passwd mtg | cut -d: -f7) == /usr/sbin/nologin &&
            $(getent group mtg | cut -d: -f4) == '' ]] || die '服务账户或组已被其他用途占用，请人工核对。'
+        if awk -F: -v gid="${owner#*:}" '$4==gid && $1!="mtg" {used=1} END {exit !used}' /etc/passwd; then
+            die '另有账户将 mtg 设为主组，已取消卸载。'
+        fi
         warn "同时清理记录中的 mtg 专用账户与组（$owner）。"
     fi
     if plain_file "$config.bak"; then
